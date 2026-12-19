@@ -346,13 +346,39 @@ fn kept_parts(pkg: &Package, pres_path: &str) -> Vec<crate::KeptPart> {
     out
 }
 
+/// The element [`keep_math_fallbacks`] adds.
+pub(crate) const MATH_FALLBACK: &str = "craftMathFallback";
+
 fn load(pkg: &Package, name: &str) -> Option<Doc> {
     let mut d = pkg.xml(name)?;
     let rels = pkg.rels(name);
     // A 3-D model choice stays (even when its `Requires` prefix is not otherwise understood), so
     // the shape reader can keep the model and its fallback picture.
+    keep_math_fallbacks(&mut d.root, 0);
     xmlx::resolve_mc_keeping(&mut d.root, &|ac| ac.children(Local("Choice")).any(|ch| choice_has_model3d(ch, &rels)));
     Some(d)
+}
+
+/// Resolving `mc:AlternateContent` drops the fallback of an equation shape, and with it the
+/// picture of the equation. Move that fill into the choice's shape, where the shape reader finds it.
+fn keep_math_fallbacks(el: &mut El, depth: usize) {
+    if depth > 64 {
+        return;
+    }
+    if el.is(Local("AlternateContent")) {
+        let fill = el.child(Local("Fallback")).and_then(|f| f.path(&[Local("sp"), Local("spPr"), Local("blipFill")])).cloned();
+        if let Some(fill) = fill
+            && let Some(sp) = el.elements_mut().find(|c| c.is(Local("Choice"))).and_then(|c| c.elements_mut().find(|e| e.is(Local("sp"))))
+            && sp.find(Local("oMath")).is_some()
+        {
+            let mut kept = El::new(MATH_FALLBACK);
+            kept.push(fill);
+            sp.push(kept);
+        }
+    }
+    for c in el.elements_mut() {
+        keep_math_fallbacks(c, depth + 1);
+    }
 }
 
 fn max_cnvpr(el: &El, m: &mut u32) {

@@ -281,6 +281,12 @@ fn sp(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, e: &El) -> Shape {
     }
     s.style = e.child(Local("style")).map(style);
     s.text = e.child(Local("txBody")).map(|t| dml::text_body(&mut Src(imp, part), t));
+    if let Some(fill) = e.child(Local(crate::read::MATH_FALLBACK)).and_then(|f| f.child(Local("blipFill")))
+        && let Some(fill) = dml::blip_fill(&mut Src(imp, part), fill)
+        && let Some(text) = s.text.clone()
+    {
+        s.math_fallback = Some(Box::new(crate::MathFallback { fill: Fill::Picture(fill), text }));
+    }
     s
 }
 

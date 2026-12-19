@@ -285,7 +285,11 @@ pub fn shape(w: &mut Writer, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, 
                 sp(w, x, o, id, s, true);
                 w.close();
                 w.open("mc:Fallback", &[]);
-                sp(w, x, o, id, s, false);
+                match s.math_fallback.as_ref().filter(|f| s.text.as_ref().is_some_and(|t| t.paragraphs == f.text.paragraphs)) {
+                    // The equation's picture, as the file had it.
+                    Some(f) => sp(w, x, o, id, &Shape { fill: Some(f.fill.clone()), text: None, math_fallback: None, ..s.clone() }, false),
+                    None => sp(w, x, o, id, s, false),
+                }
                 w.close();
                 w.close();
             } else {

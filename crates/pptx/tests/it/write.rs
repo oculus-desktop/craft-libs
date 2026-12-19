@@ -344,3 +344,37 @@ fn templates_and_shows_differ_in_the_main_content_type() {
         assert_eq!(craft_pptx::import(&bytes, &Plain).unwrap().slides.len(), 1);
     }
 }
+
+#[test]
+fn an_equation_keeps_the_picture_older_readers_show() {
+    use super::common::{export, import, part};
+    use craft_drawingml::text::{Paragraph, Run, RunKind};
+    use craft_pptx::style::PictureFill;
+    use craft_pptx::{Fill, MathFallback};
+
+    let omml = r#"<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>x</m:t></m:r></m:oMath>"#;
+    let mut p = deck();
+    let media = p.add_media("eq.png", "image/png", vec![1, 2, 3, 4]).expect("media");
+    let run = Run { text: "x".into(), kind: RunKind::Math { omml: omml.into() }, props: Default::default() };
+    let text = TextBody { paragraphs: vec![Paragraph { runs: vec![run], ..Default::default() }], ..Default::default() };
+    let shape = Shape {
+        id: ShapeId(p.alloc_id().expect("id")),
+        text: Some(text.clone()),
+        math_fallback: Some(Box::new(MathFallback { fill: Fill::Picture(PictureFill { media, ..Default::default() }), text })),
+        ..Default::default()
+    };
+    Arc::make_mut(&mut p.slides[0]).shapes.push(shape);
+
+    let slide = "ppt/slides/slide1.xml";
+    let saved = export(&p);
+    let mut again = import(&export(&import(&saved)));
+    let fallback = |xml: &str| xml.split("<mc:Fallback>").nth(1).expect("a fallback").split("</mc:Fallback>").next().unwrap_or_default().to_string();
+    let xml = part(&export(&again), slide);
+    assert!(fallback(&xml).contains("<a:blipFill"), "{xml}");
+
+    // Once the equation changes the old picture is wrong: plain text takes its place.
+    let shape = Arc::make_mut(&mut again.slides[0]).shapes.last_mut().expect("shape");
+    shape.text.as_mut().expect("text").paragraphs[0].runs[0].text = "y".into();
+    let xml = part(&export(&again), slide);
+    assert!(!fallback(&xml).contains("<a:blipFill"), "{xml}");
+}
