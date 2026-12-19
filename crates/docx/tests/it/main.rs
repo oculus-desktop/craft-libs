@@ -51,6 +51,7 @@ mod settings_merge;
 mod strict_drawings;
 mod table_style_indent;
 mod text_alignment;
+mod table_cell_spacing;
 mod text_boxes;
 mod theme_font_slots;
 mod toc_ranges;
