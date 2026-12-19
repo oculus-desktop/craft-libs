@@ -891,8 +891,9 @@ pub fn norm(name: &str) -> String {
     name.trim_start_matches('/').replace('\\', "/").to_ascii_lowercase()
 }
 
-/// A part a chart may carry along beside its own `chartN.xml` (workbook, style, drawing, picture):
-/// one in the `embeddings`, `charts`, `drawings` or `media` folder of a presentation, workbook or
+/// A part a chart may carry along beside its own `chartN.xml` (workbook, style, drawing, picture,
+/// theme override): one in the `embeddings`, `charts`, `drawings` or `media` folder, or a
+/// `theme/themeOverrideN.xml`, of a presentation, workbook or
 /// document. Chart documents themselves are rewritten, and nothing outside these folders is
 /// copied: a relationship must not be able to replace another part of the package on save.
 pub fn sidecar_part(name: &str) -> bool {
@@ -902,7 +903,9 @@ pub fn sidecar_part(name: &str) -> bool {
         return false;
     }
     let (Some(root), Some(area)) = (segs.first().copied(), segs.get(1).copied()) else { return false };
-    if !matches!(root, "ppt" | "xl" | "word") || !matches!(area, "embeddings" | "charts" | "drawings" | "media") {
+    // A chart's theme override lives beside the themes; no other part of that folder is a sidecar.
+    let theme_override = area == "theme" && segs.last().is_some_and(|file| file.starts_with("themeoverride"));
+    if !matches!(root, "ppt" | "xl" | "word") || !(matches!(area, "embeddings" | "charts" | "drawings" | "media") || theme_override) {
         return false;
     }
     let file = segs.last().copied().unwrap_or("");
@@ -1356,5 +1359,17 @@ mod cache_cap_tests {
         assert_eq!((c.category_label(0).as_str(), c.category_label(1).as_str()), ("Jan-24", "TBD"));
         let back = crate::chart::read::read_chart_xml(&super::chart_xml(&c).0).unwrap();
         assert_eq!((back.category_label(0).as_str(), back.category_label(1).as_str()), ("Jan-24", "TBD"));
+    }
+}
+
+#[cfg(test)]
+mod sidecar_tests {
+    use super::sidecar_part;
+
+    #[test]
+    fn a_theme_override_is_a_sidecar_but_a_theme_is_not() {
+        assert!(sidecar_part("ppt/theme/themeOverride1.xml"));
+        assert!(!sidecar_part("ppt/theme/theme1.xml"));
+        assert!(!sidecar_part("ppt/slides/slide1.xml"));
     }
 }

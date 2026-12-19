@@ -12,7 +12,7 @@ use crate::chart::Chart;
 fn kept_name(original: &str, n: u32) -> String {
     let norm = craft_opc::normalize(original);
     let area = norm.split('/').nth(1).unwrap_or("embeddings");
-    let area = if matches!(area, "embeddings" | "charts" | "drawings" | "media") { area } else { "embeddings" };
+    let area = if matches!(area, "embeddings" | "charts" | "drawings" | "media" | "theme") { area } else { "embeddings" };
     let file = craft_opc::file_of(&norm);
     let ext = file
         .rsplit_once('.')
