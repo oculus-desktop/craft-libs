@@ -630,7 +630,7 @@ fn read_slides(
             part.rels.first("slideLayout").and_then(|r| layout_by_part.get(&craft_opc::normalize(&r.target)).copied()).unwrap_or(fallback_layout);
         let mut slide = read_slide(imp, &part, doc, *id, layout);
         if let Some(notes) = slide_notes(imp, &part, &mut owned_parts) {
-            slide.notes = notes;
+            (slide.notes, slide.notes_placeholders) = notes;
             slide.has_notes_slide = true;
         }
         read_slide_comments(pkg, pres_part, &part, &mut slide, &mut owned_parts);
@@ -640,8 +640,8 @@ fn read_slides(
     file_slide_ids
 }
 
-/// The slide's notes text. A notes part is the notes of the first slide that names it.
-fn slide_notes(imp: &mut Imp, part: &Part, owned: &mut HashSet<String>) -> Option<TextBody> {
+/// The slide's notes text and its other placeholders. A notes part is the notes of the first slide that names it.
+fn slide_notes(imp: &mut Imp, part: &Part, owned: &mut HashSet<String>) -> Option<(TextBody, Vec<crate::Shape>)> {
     let n = part.rels.first("notesSlide")?;
     if !owned.insert(craft_opc::normalize(&n.target)) {
         log::warn!("pptx: notes part {} is named by more than one slide; kept on the first", n.target);
@@ -650,7 +650,21 @@ fn slide_notes(imp: &mut Imp, part: &Part, owned: &mut HashSet<String>) -> Optio
     let pkg = imp.pkg;
     let nd = load(pkg, &n.target)?;
     let np = Part::new(pkg, &n.target, &nd);
-    Some(read_notes(imp, &np, &nd.root))
+    Some((read_notes(imp, &np, &nd.root), read_notes_placeholders(imp, &np, &nd.root)))
+}
+
+/// The date, header, footer and slide-number placeholders of a notes slide.
+fn read_notes_placeholders(imp: &mut Imp, part: &Part, root: &El) -> Vec<crate::Shape> {
+    let Some(tree) = root.path(&[Local("cSld"), Local("spTree")]) else { return vec![] };
+    let mut kept = El::new("p:spTree");
+    for sp in tree.children(Local("sp")) {
+        let kind = sp.path(&[Local("nvSpPr"), Local("nvPr"), Local("ph")]).and_then(|ph| ph.attr_local("type"));
+        if matches!(kind, Some("dt" | "hdr" | "ftr" | "sldNum")) {
+            kept.push(sp.clone());
+        }
+    }
+    let mut ctx = shapes::IdCtx::default();
+    shapes::sp_tree(imp, part, &mut ctx, &kept, 0)
 }
 
 /// Comments. A modern part and the legacy part can describe the same threads (PowerPoint

@@ -63,3 +63,14 @@ fn notes_formatting_survives_a_round_trip() {
     assert!(xml.contains(r#"lvl="1""#) && xml.contains(r#"marL="285750""#) && xml.contains(r#"indent="-285750""#), "{xml}");
     assert!(xml.contains(r#"<a:buFont typeface="Wingdings""#) && xml.contains("<a:buChar") && xml.contains("<a:buNone/>"), "{xml}");
 }
+
+#[test]
+fn a_notes_slide_keeps_its_slide_number_placeholder() {
+    const NUMBER: &str = r#"<p:sp><p:nvSpPr><p:cNvPr id="4" name="Slide Number Placeholder 3"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum" sz="quarter" idx="5"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:t>1</a:t></a:fld></a:p></p:txBody></p:sp></p:spTree>"#;
+    let with_number = NOTES_XML.replace("</p:spTree>", NUMBER);
+    let bytes = rewrite(&deck(), |name, data| Some(if name == NOTES { with_number.as_bytes().to_vec() } else { data.to_vec() }), &[]);
+    let saved = export(&import(&bytes));
+    let xml = part(&saved, NOTES);
+    assert!(xml.contains(r#"type="sldNum""#) && xml.contains(r#"type="slidenum""#), "{xml}");
+    assert_eq!(import(&saved).slides[0].notes_placeholders.len(), 1);
+}

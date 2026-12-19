@@ -700,7 +700,7 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str) -> Resul
             let mut no = Out::new(&nname);
             no.rels.add("notesMaster", &craft_opc::relative(&nname, notes_master), false);
             no.rels.add("slide", &craft_opc::relative(&nname, &sname), false);
-            let xml = notes_xml(&mut x, &mut no, &s.notes);
+            let xml = notes_xml(&mut x, &mut no, &s.notes, &s.notes_placeholders);
             x.pkg.xml_part(&nname, CT_NOTES, xml);
             x.pkg.rels(&nname, &no.rels);
         }
@@ -855,7 +855,7 @@ fn slide_xml(x: &mut Exp, o: &mut Out, s: &Slide, comment_rel: Option<&str>) -> 
     w.into_bytes()
 }
 
-fn notes_xml(x: &mut Exp, o: &mut Out, notes: &TextBody) -> Vec<u8> {
+fn notes_xml(x: &mut Exp, o: &mut Out, notes: &TextBody, placeholders: &[Shape]) -> Vec<u8> {
     let mut w = Writer::document();
     root_open(&mut w, "p:notes", A::new());
     let img = Shape {
@@ -873,7 +873,14 @@ fn notes_xml(x: &mut Exp, o: &mut Out, notes: &TextBody) -> Vec<u8> {
         text: Some(tb),
         ..Default::default()
     };
-    csld(&mut w, x, o, "", None, &[img, body], &[]);
+    let mut list = vec![img, body];
+    let mut next = 4;
+    for shape in placeholders {
+        // Ids 2 and 3 are the image and the text above.
+        list.push(Shape { id: ShapeId(next), ..shape.clone() });
+        next += 1;
+    }
+    csld(&mut w, x, o, "", None, &list, &[]);
     w.open("p:clrMapOvr", &[]);
     w.empty("a:masterClrMapping", &[]);
     w.close();

@@ -712,6 +712,10 @@ pub struct Slide {
     /// Whether the slide has an associated notes slide even if its text is empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_notes_slide: bool,
+    /// The notes slide's date, header, footer and slide-number placeholders, written back so a
+    /// save keeps them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes_placeholders: Vec<Shape>,
     pub comments: Vec<Comment>,
     /// `clrMapOvr`: a colour map replacing the layout's or master's (`bg1`→`dk1`…); None follows
     /// the layout.
@@ -739,6 +743,7 @@ impl Default for Slide {
             animations: vec![],
             notes: TextBody::default(),
             has_notes_slide: false,
+            notes_placeholders: vec![],
             comments: vec![],
             color_map: None,
             tags: vec![],
