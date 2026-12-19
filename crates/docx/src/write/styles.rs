@@ -1,4 +1,4 @@
-use super::{PartRels, rt, Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
+use super::{Level, LevelSuffix, ParaProps, PartRels, Style, StyleKind, TablePart, VAlign, W, Writer, props, rt, xml};
 use crate::write::props::open_change;
 use craft_wordmodel::styles::TableStyleParts;
 

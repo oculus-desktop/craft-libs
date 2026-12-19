@@ -31,7 +31,6 @@ pub(crate) fn part(bytes: &[u8], name: &str) -> String {
     s
 }
 
-
 #[test]
 fn conditional_table_flags_survive_two_saves_in_all_property_locations() {
     let styles = r#"

@@ -2,8 +2,8 @@ use super::{
     AbstractNum, DocxError, El, Level, LevelSuffix, Num, NumFormat, PartFormat, Reader, RevisionKind, Style, StyleKind, StyleSheet, TablePart,
     TableStyleParts, VAlign, flag, int, props, tw, u32_of,
 };
-use crate::units::tw_i16;
 use crate::package::Rels;
+use crate::units::tw_i16;
 use craft_wordmodel::numbering::PictureBullet;
 use craft_wordmodel::props::PropChange;
 use std::sync::Arc;
@@ -400,11 +400,8 @@ impl Reader<'_> {
             }
         }
         let rels = self.pkg.rels(path);
-        let pictures: Vec<PictureBullet> = root
-            .children("w:numPicBullet")
-            .take(MAX_PICTURE_BULLETS)
-            .filter_map(|b| self.picture_bullet(b, &rels))
-            .collect();
+        let pictures: Vec<PictureBullet> =
+            root.children("w:numPicBullet").take(MAX_PICTURE_BULLETS).filter_map(|b| self.picture_bullet(b, &rels)).collect();
         Arc::make_mut(&mut self.doc.numbering).picture_bullets = pictures;
         Arc::make_mut(&mut self.doc.numbering).abstracts = abstracts;
         Arc::make_mut(&mut self.doc.numbering).nums = nums;
