@@ -257,6 +257,37 @@ fn with_styles_applied(doc: &Document) -> Option<Document> {
     out
 }
 
+/// Where a floating table stands (`\tph…`, `\tpv…`, `\tpos…`, `\tdfrmtxt…`), in every row.
+fn table_position(f: &craft_wordmodel::props::TableFloat, out: &mut String) {
+    use craft_wordmodel::para::{Anchor, FloatAlign};
+
+    let tw = |v: f32| if v.is_finite() { (v * 20.0).round() as i64 } else { 0 };
+    out.push_str(match f.h_rel {
+        Anchor::Page => "\\tphpg",
+        Anchor::Margin => "\\tphmrg",
+        _ => "\\tphcol",
+    });
+    out.push_str(match f.v_rel {
+        Anchor::Page => "\\tpvpg",
+        Anchor::Margin => "\\tpvmrg",
+        _ => "\\tpvpara",
+    });
+    match f.h_align {
+        None => out.push_str(&format!("\\tposx{}", tw(f.x))),
+        Some(FloatAlign::Center) => out.push_str("\\tposxc"),
+        Some(FloatAlign::End | FloatAlign::Outside) => out.push_str("\\tposxr"),
+        Some(_) => out.push_str("\\tposxl"),
+    }
+    match f.v_align {
+        None => out.push_str(&format!("\\tposy{}", tw(f.y))),
+        Some(FloatAlign::Center) => out.push_str("\\tposyc"),
+        Some(FloatAlign::End | FloatAlign::Outside) => out.push_str("\\tposyb"),
+        Some(_) => out.push_str("\\tposyt"),
+    }
+    let [left, top, right, bottom] = f.dist.map(|v| tw(v.max(0.0)));
+    out.push_str(&format!("\\tdfrmtxtLeft{left}\\tdfrmtxtTop{top}\\tdfrmtxtRight{right}\\tdfrmtxtBottom{bottom}"));
+}
+
 fn is_page_field(instr: &str) -> bool {
     let name = instr.split_whitespace().next().unwrap_or_default();
     name.eq_ignore_ascii_case("PAGE") || name.eq_ignore_ascii_case("NUMPAGES") || name.eq_ignore_ascii_case("SECTIONPAGES")
@@ -983,6 +1014,9 @@ impl Writer {
             out.push_str("\\trowd\\trgaph108\\trleft0");
             if !row.is_empty() && row.iter().all(|c| c.header) {
                 out.push_str("\\trhdr");
+            }
+            if let Some(f) = t.extra.as_ref().and_then(|x| x.float.as_ref()) {
+                table_position(f, out);
             }
             let mut g = 0usize;
             let mut x = 0.0f32;

@@ -213,8 +213,12 @@ impl Reader {
                 self.defs.clear();
                 self.def_cur = CellDef::default();
                 self.row_header = false;
+                self.row_float = None;
             }
             "trhdr" => self.row_header = true,
+            "tphpg" | "tphmrg" | "tphcol" | "tpvpg" | "tpvmrg" | "tpvpara" | "tposx" | "tposy" | "tposnegx"
+            | "tposnegy" | "tposxl" | "tposxc" | "tposxr" | "tposyt" | "tposyc" | "tposyb" | "tdfrmtxtLeft"
+            | "tdfrmtxtTop" | "tdfrmtxtRight" | "tdfrmtxtBottom" => self.table_position_word(w, pv),
             "clvmgf" => self.def_cur.vmerge = 1,
             "clvmrg" => self.def_cur.vmerge = 2,
             "clmgf" => self.def_cur.hmerge = 1,

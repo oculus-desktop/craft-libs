@@ -2494,6 +2494,18 @@ fn a_letterhead_keeps_its_logo_header_footer_and_spacing() {
     let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Margin, x: 500.0, y: 4.0, ..Float::default() };
     let logo = InlineObject::Image { media, w: 30.0, h: 90.0, alt: String::new(), float, ole: None, crop: [0.0; 4], fx: Default::default() };
     d.insert_object(&Pos::new(StoryRef::Body, craft_wordmodel::Path::top(0), 0), logo, &Default::default()).unwrap();
+    let place = craft_wordmodel::props::TableFloat {
+        h_rel: Anchor::Page,
+        v_rel: Anchor::Paragraph,
+        x: 54.0,
+        y: 7.0,
+        h_align: None,
+        v_align: None,
+        dist: [9.0, 0.0, 9.0, 0.0],
+        overlap: true,
+    };
+    let Some(Block::Table(t)) = d.body.get_mut(1).map(Arc::make_mut) else { panic!("no table to float") };
+    t.props.float = Some(place);
 
     let back = import(export(&d).as_bytes()).unwrap();
     let Some(Block::Para(title)) = back.body.first().map(|b| &**b) else { panic!("no title") };
@@ -2510,6 +2522,7 @@ fn a_letterhead_keeps_its_logo_header_footer_and_spacing() {
     let footer = text(PartKind::Footer, back.last_section.footers.default);
     assert!(footer[0].objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if instr.trim() == "PAGE")), "{footer:?}");
     let Some(Block::Table(t)) = back.body.get(1).map(|b| &**b) else { panic!("no table") };
+    assert_eq!(t.props.float, Some(place));
     let Some(Block::Para(cell)) = t.rows[0].cells[0].blocks.first().map(|b| &**b) else { panic!("no cell") };
     assert!(cell.runs.iter().all(|r| r.props.bold != Some(true)), "the header row turned bold: {:?}", cell.runs);
 }

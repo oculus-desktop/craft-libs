@@ -94,6 +94,9 @@ pub(super) struct Reader {
     pub(super) defs: Vec<CellDef>,
     pub(super) def_cur: CellDef,
     pub(super) row_header: bool,
+    /// The row's place when its table floats (`\tposx`…), and the one of the table being read.
+    pub(super) row_float: Option<craft_wordmodel::props::TableFloat>,
+    table_float: Option<craft_wordmodel::props::TableFloat>,
     pub(super) created: Option<(u32, u32, u32, u32, u32)>,
     pub(super) rule_pending: bool,
     // Notes and comments (only when the caller wants them).
@@ -527,7 +530,45 @@ impl Reader {
         if !out.is_empty() && self.table.len() < craft_wordmodel::table::MAX_ROWS {
             rights.truncate(out.len());
             self.table.push(out);
+            self.table_float = self.row_float;
             self.table_rights.push(rights);
+        }
+    }
+
+    /// A word placing a floating table.
+    pub(super) fn table_position_word(&mut self, w: &str, pv: i32) {
+        use craft_wordmodel::para::{Anchor, FloatAlign};
+
+        let f = self.row_float.get_or_insert_with(|| craft_wordmodel::props::TableFloat {
+            h_rel: Anchor::Column,
+            v_rel: Anchor::Margin,
+            dist: [0.0; 4],
+            overlap: true,
+            ..Default::default()
+        });
+        let points = (pv as f32 / 20.0).clamp(-1584.0, 1584.0);
+        match w {
+            "tphpg" => f.h_rel = Anchor::Page,
+            "tphmrg" => f.h_rel = Anchor::Margin,
+            "tphcol" => f.h_rel = Anchor::Column,
+            "tpvpg" => f.v_rel = Anchor::Page,
+            "tpvmrg" => f.v_rel = Anchor::Margin,
+            "tpvpara" => f.v_rel = Anchor::Paragraph,
+            "tposx" => f.x = points,
+            "tposy" => f.y = points,
+            "tposnegx" => f.x = -points.abs(),
+            "tposnegy" => f.y = -points.abs(),
+            "tposxl" => f.h_align = Some(FloatAlign::Start),
+            "tposxc" => f.h_align = Some(FloatAlign::Center),
+            "tposxr" => f.h_align = Some(FloatAlign::End),
+            "tposyt" => f.v_align = Some(FloatAlign::Start),
+            "tposyc" => f.v_align = Some(FloatAlign::Center),
+            "tposyb" => f.v_align = Some(FloatAlign::End),
+            "tdfrmtxtLeft" => f.dist[0] = points.max(0.0),
+            "tdfrmtxtTop" => f.dist[1] = points.max(0.0),
+            "tdfrmtxtRight" => f.dist[2] = points.max(0.0),
+            "tdfrmtxtBottom" => f.dist[3] = points.max(0.0),
+            _ => {}
         }
     }
 
@@ -544,7 +585,10 @@ impl Reader {
             let rights = std::mem::take(&mut self.table_rights);
             let widths = column_grid(&mut rows, &rights);
             // Word draws only the borders the cells name: no grid style, each cell its own.
-            self.body.push(FBlock::Table(FTable { rows, widths, borderless: true, extra: None, kept: None, wrap: None }));
+            let extra = self.table_float.take().map(|float| {
+                Box::new(craft_flow::TableExtra { float: Some(float), ..Default::default() })
+            });
+            self.body.push(FBlock::Table(FTable { rows, widths, borderless: true, extra, kept: None, wrap: None }));
         }
     }
 }
