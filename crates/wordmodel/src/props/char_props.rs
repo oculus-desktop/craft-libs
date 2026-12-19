@@ -310,6 +310,10 @@ pub struct CharProps {
     /// Explicit conditional table-style flags (`w:cnfStyle`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cnf_style: Option<Box<CnfStyle>>,
+    /// The Hyperlink character style a table of contents' entry link had in its file: Word
+    /// doesn't draw it there, so the run has no `style`, but a save puts it back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toc_link_style: Option<Box<str>>,
     /// Character style id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,

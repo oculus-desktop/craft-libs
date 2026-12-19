@@ -118,7 +118,7 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(v) = &c.cnf_style {
         cnf_style(w, v);
     }
-    if let Some(s) = &c.style {
+    if let Some(s) = c.style.as_deref().or(c.toc_link_style.as_deref().filter(|_| c.link.is_some())) {
         w.val("w:rStyle", s);
     }
     // Emit only explicit properties so absent values keep inheriting from the style chain.

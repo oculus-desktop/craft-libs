@@ -67,6 +67,7 @@ fn tiny_png() -> Vec<u8> {
 fn every_char_prop_round_trips() {
     let all = CharProps {
         cnf_style: None,
+        toc_link_style: None,
         style: Some("Strong".into()),
         font: Some("Georgia".into()),
         // Theme slots naming Georgia in the document's theme (set below).
