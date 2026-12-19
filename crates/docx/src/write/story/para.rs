@@ -28,6 +28,10 @@ impl Writer<'_> {
                         r.props.font = Some(f.clone());
                     }
                 }
+                // The frame's mark is sized like its letter.
+                if let Some(r) = head.runs.first() {
+                    head.mark = r.props.unlinked();
+                }
                 head.section = None;
                 self.para_inner(w, &head, rels, false, depth, true);
                 tail.props.drop_cap = None;
