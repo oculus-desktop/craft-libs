@@ -204,6 +204,14 @@ pub fn tabs_from_indent(doc: &Document) -> bool {
     doc.settings.odf.is_some_and(|o| o.tabs_from_indent)
 }
 
+/// Whether any part of a table style draws a line.
+fn table_style_draws(p: &craft_wordmodel::styles::TableStyleParts) -> bool {
+    [p.borders, p.header_borders, p.band_borders, p.first_col_borders, p.last_col_borders, p.total_borders, p.col_band_borders]
+        .iter()
+        .any(|b| b.is_some_and(|b| b.any_visible()))
+        || p.total_border_top.is_some_and(|b| b.is_visible())
+}
+
 /// The paragraph formatting only [`Para::extra`] holds that `p` sets itself; `None` when none.
 fn para_extra(doc: &Document, p: &craft_wordmodel::props::ParaProps) -> Option<Box<craft_wordmodel::props::ParaProps>> {
     let tabs = p.tabs.clone().filter(|t| !t.is_empty()).map(|mut tabs| {
@@ -1269,8 +1277,12 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, links:
     }
     // Without a table style and without visible table or cell borders the table shows no grid.
     let visible = |b: &Option<craft_wordmodel::props::Borders>| b.as_ref().is_some_and(|b| b.any_visible());
-    let borderless =
-        t.props.style.is_none() && !visible(&t.props.borders) && t.rows.iter().flat_map(|r| &r.cells).all(|c| !visible(&c.props.borders));
+    // A style that draws no lines gives none; one the document doesn't define keeps the grid.
+    let style_draws = t.props.style.as_deref().is_some_and(|id| {
+        let chain = doc.styles.chain(id);
+        chain.is_empty() || chain.iter().any(|s| s.table.as_ref().is_some_and(table_style_draws))
+    });
+    let borderless = !style_draws && !visible(&t.props.borders) && t.rows.iter().flat_map(|r| &r.cells).all(|c| !visible(&c.props.borders));
     // Formats that keep them get the table's alignment, width and row heights.
     let extra = tracked.paras.then(|| {
         use craft_wordmodel::props::HeightRule;

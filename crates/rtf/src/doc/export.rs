@@ -186,6 +186,35 @@ impl Marker<'_> {
 }
 
 /// `\sectd` and a section's formatting, in the words the reader reads back.
+/// `doc` with what its own paragraph styles give written on their paragraphs and runs: the
+/// stylesheet written holds only the built-in kinds. `None` when no paragraph has such a style.
+fn with_custom_styles_applied(doc: &Document) -> Option<Document> {
+    use craft_wordmodel::StoryRef;
+    let mut out: Option<Document> = None;
+    for path in doc.para_paths(StoryRef::Body) {
+        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
+        let Some(id) = p.props.style.as_deref().filter(|id| model::is_custom_style(doc, id)) else { continue };
+        let mut chr = craft_wordmodel::CharProps::default();
+        let mut align = None;
+        for s in doc.styles.chain(id) {
+            chr.overlay(&s.chr);
+            align = s.para.align.or(align);
+        }
+        let under = |c: &mut craft_wordmodel::CharProps| {
+            let mut all = chr.clone();
+            all.overlay(c);
+            *c = all;
+        };
+        let Ok(q) = out.get_or_insert_with(|| doc.clone()).para_mut(StoryRef::Body, &path) else { continue };
+        q.props.align = q.props.align.or(align);
+        under(&mut q.mark);
+        let len = q.text.len();
+        // The whole paragraph: both ends are on character boundaries.
+        let _ = q.format(0, len, &under);
+    }
+    out
+}
+
 fn sect_words(s: &craft_wordmodel::SectionProps) -> String {
     use craft_wordmodel::section::{NumFormat, SectionStart};
     let tw = |v: f32| if v.is_finite() { ((v * 20.0).round() as i64).max(0) } else { 0 };
@@ -900,6 +929,8 @@ pub fn export_with_generator(doc: &Document, generator: &str) -> String {
         None => (None, Vec::new()),
     };
     let doc = marked.as_ref().unwrap_or(doc);
+    let styled_out = with_custom_styles_applied(doc);
+    let doc = styled_out.as_ref().unwrap_or(doc);
     let flow = model::from_doc_tracked(doc);
     let base_font = doc.styles.default_chr.font.clone().unwrap_or_else(|| craft_wordmodel::styles::BODY_FONT.to_string());
     let mut w = Writer { marks, t: Tables::new(base_font), lists: Vec::new(), authors: None, base: Fmt::default(), sections: Vec::new(), sect_i: 0 };

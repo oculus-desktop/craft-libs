@@ -2435,3 +2435,41 @@ fn metadata_text_controls_keep_punctuation_and_use_the_selected_font_code_page()
     assert_eq!(flow.meta.title, "A—аà");
     assert_eq!(texts(&flow), ["Normal:Body"]);
 }
+
+/// A custom paragraph style isn't in the written stylesheet, so its formatting is written on the
+/// paragraph and its runs.
+#[test]
+fn a_custom_paragraph_style_keeps_its_look() {
+    use craft_wordmodel::props::{Align, Rgb, TextColor};
+    use craft_wordmodel::styles::Style;
+    let mut d = craft_wordmodel::Document::from_text("Memo");
+    let mut style = Style { id: "DocumentHeading".into(), name: "Document Heading".into(), ..Default::default() };
+    style.para.align = Some(Align::Right);
+    style.chr.size = Some(28.0);
+    style.chr.color = Some(TextColor::Rgb(Rgb(1, 2, 3)));
+    std::sync::Arc::make_mut(&mut d.styles).styles.push(style);
+    let path = d.para_paths(craft_wordmodel::StoryRef::Body)[0].clone();
+    d.para_mut(craft_wordmodel::StoryRef::Body, &path).unwrap().props.style = Some("DocumentHeading".into());
+    let back = import(export(&d).as_bytes()).unwrap();
+    let p = back.body[0].as_para().unwrap();
+    let c = p.props_of_char(0);
+    assert_eq!((p.props.align, c.size, c.color), (Some(Align::Right), Some(28.0), Some(TextColor::Rgb(Rgb(1, 2, 3)))));
+}
+
+/// A table whose style draws no lines doesn't gain them.
+#[test]
+fn a_table_style_without_borders_stays_without_them() {
+    use craft_wordmodel::styles::{Style, StyleKind, TableStyleParts};
+    let mut d = craft_wordmodel::Document::from_text("after");
+    let mut style = Style { id: "BodyTable".into(), name: "Body Table".into(), kind: StyleKind::Table, ..Default::default() };
+    style.table = Some(TableStyleParts::default());
+    std::sync::Arc::make_mut(&mut d.styles).styles.push(style);
+    let mut t = craft_wordmodel::table::Table::new(1, 2, 400.0);
+    t.props.style = Some("BodyTable".into());
+    d.body.insert(0, std::sync::Arc::new(craft_wordmodel::Block::Table(t)));
+    let back = import(export(&d).as_bytes()).unwrap();
+    let t = back.body.iter().find_map(|b| b.as_table()).expect("a table");
+    for c in t.rows.iter().flat_map(|r| &r.cells) {
+        assert!(!c.props.borders.is_some_and(|b| b.any_visible()), "{:?}", c.props.borders);
+    }
+}
