@@ -1185,6 +1185,8 @@ fn read_master(imp: &mut Imp, path: &str, doc: &Doc, docs: &HashMap<String, Doc>
             ..Default::default()
         });
     }
+    m.transition = root.child(Local("transition")).and_then(|t| timing::transition(imp, &part, t));
+    m.hf = hf_switches(root);
     if let Some(ext) = root.child(Local("extLst")).filter(|e| !has_rel_refs(e)) {
         m.raw_ext = Some(ext.elements().map(|e| part.keep(e)).collect());
     }
@@ -1209,10 +1211,18 @@ fn read_layout(imp: &mut Imp, part: &Part, doc: &Doc) -> Layout {
         }
     }
     l.color_map = color_map_override(root);
+    l.transition = root.child(Local("transition")).and_then(|t| timing::transition(imp, part, t));
+    l.hf = hf_switches(root);
     if let Some(ext) = root.child(Local("extLst")).filter(|e| !has_rel_refs(e)) {
         l.raw_ext = Some(ext.elements().map(|e| part.keep(e)).collect());
     }
     l
+}
+
+/// A master's or layout's `p:hf` attributes: which header and footer placeholders new slides get.
+fn hf_switches(root: &El) -> Option<Vec<(String, String)>> {
+    let hf = root.child(Local("hf"))?;
+    Some(["sldNum", "hdr", "ftr", "dt"].iter().filter_map(|n| Some(((*n).to_string(), hf.attr_local(n)?.to_string()))).collect())
 }
 
 /// A layout's or slide's `clrMapOvr/overrideClrMapping` (None for `masterClrMapping` or none).

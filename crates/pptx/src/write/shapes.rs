@@ -817,6 +817,7 @@ fn media(w: &mut Writer, x: &mut Exp, o: &mut Out, id: u32, s: &Shape, m: &crate
             sound: None,
             stop_sound: false,
             zoom_return: None,
+            text_color: false,
         });
     }
     cnvpr(w, x, o, id, &s2);

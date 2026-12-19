@@ -830,6 +830,19 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str) -> Resul
     x.pkg.finish().map_err(|e| Error::Write(e.to_string()))
 }
 
+/// `p:hf`, as it was read.
+fn hf_tag(w: &mut Writer, hf: Option<&[(String, String)]>) {
+    if let Some(switches) = hf {
+        let attrs = switches.iter().fold(A::new(), |a, (name, value)| match name.as_str() {
+            "sldNum" => a.a("sldNum", value),
+            "hdr" => a.a("hdr", value),
+            "ftr" => a.a("ftr", value),
+            _ => a.a("dt", value),
+        });
+        w.tag("p:hf").list(attrs).empty();
+    }
+}
+
 fn layout_xml(x: &mut Exp, o: &mut Out, l: &Layout) -> Vec<u8> {
     let mut w = Writer::document();
     root_open(
@@ -839,6 +852,10 @@ fn layout_xml(x: &mut Exp, o: &mut Out, l: &Layout) -> Vec<u8> {
     );
     csld(&mut w, x, o, &l.name, l.background.as_ref(), &l.shapes, &[]);
     clr_map_ovr(&mut w, l.color_map.as_deref());
+    if let Some(t) = &l.transition {
+        timing::transition(&mut w, x, o, t);
+    }
+    hf_tag(&mut w, l.hf.as_deref());
     ext_list(&mut w, ext_children(l.raw_ext.as_deref()).as_deref());
     w.close();
     w.into_bytes()
@@ -854,6 +871,10 @@ fn master_xml(x: &mut Exp, o: &mut Out, m: &Master, layouts: &[(u64, String)]) -
         w.tag("p:sldLayoutId").attr("id", id).attr("r:id", rid).empty();
     }
     w.close();
+    if let Some(t) = &m.transition {
+        timing::transition(&mut w, x, o, t);
+    }
+    hf_tag(&mut w, m.hf.as_deref());
     w.open("p:txStyles", &[]);
     let (dt, db, dother) = x.defaults.master_styles();
     let pick = |s: &crate::text::ListStyle, d: crate::text::ListStyle| if s.is_empty() { d } else { s.clone() };

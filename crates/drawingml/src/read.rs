@@ -559,6 +559,9 @@ pub fn hyperlink(src: &mut dyn Source, h: &El) -> Option<Hyperlink> {
         stop_sound: h.attr_local("endSnd").and_then(value::to_bool).unwrap_or(false),
         sound: h.child(Local("snd")).and_then(|s| media_ref(src, s)),
         zoom_return: None,
+        text_color: h
+            .child(Local("extLst"))
+            .is_some_and(|list| list.elements().any(|ext| ext.child(Local("hlinkClr")).and_then(|c| c.attr_local("val")) == Some("tx"))),
     })
 }
 

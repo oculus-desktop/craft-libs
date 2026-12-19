@@ -476,6 +476,9 @@ pub struct Hyperlink {
     /// advanced past, go back to the slide with the zoom. Saved to .pptx as a plain slide link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom_return: Option<crate::SlideId>,
+    /// `ahyp:hlinkClr val="tx"`: the link is drawn in the text's own colour, not the theme's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_color: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
