@@ -1211,7 +1211,8 @@ impl Writer {
                 Some(Align::Left) => "left",
                 Some(Align::Center) => "center",
                 Some(Align::Right) => "right",
-                _ if pct.is_some() => "left",
+                // A floating table is as wide as its columns, not filling the margins.
+                _ if pct.is_some() || self.table_floats.get(i).is_some_and(Option::is_some) => "left",
                 _ => "margins",
             };
             let rel = pct.map(|p| format!(" style:rel-width=\"{}%\"", (p * 100.0).round() / 100.0)).unwrap_or_default();

@@ -255,6 +255,7 @@ fn a_floating_table_keeps_its_place_through_odt() {
     use craft_wordmodel::para::Anchor;
     use craft_wordmodel::props::TableFloat;
     let mut d = Document::from_text("after");
+    // Narrower than the text: its width stays, so text can still wrap beside it.
     let mut t = craft_wordmodel::table::Table::new(1, 2, 400.0);
     let float = TableFloat { h_rel: Anchor::Page, x: 54.05, y: 7.0, dist: [9.0, 0.0, 9.0, 0.0], ..TableFloat::default() };
     t.props.float = Some(float.clone());
@@ -262,4 +263,6 @@ fn a_floating_table_keeps_its_place_through_odt() {
     let back = import(&export(&d).unwrap()).unwrap();
     let t = back.body.iter().find_map(|b| if let Block::Table(t) = &**b { Some(t.clone()) } else { None }).expect("a table");
     assert_eq!(t.props.float, Some(float));
+    let share = t.props.width_pct.expect("a width");
+    assert!(share < 99.0 && t.props.align.is_none(), "{share} {:?}", t.props.align);
 }

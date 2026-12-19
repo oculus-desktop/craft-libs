@@ -1443,7 +1443,10 @@ impl Body<'_> {
         };
         let background = get(a, "table:style-name").and_then(|s| self.styles.table_background(s));
         let float = get(a, "table:style-name").and_then(|s| self.styles.table_float(s));
-        let extra = model::TableExtra { float, ..extra };
+        // A floating table is placed by its float, so the `left` written for its width isn't
+        // an alignment of its own.
+        let align = extra.align.filter(|_| float.is_none());
+        let extra = model::TableExtra { align, float, ..extra };
         self.tables.push(TableB {
             rows: Vec::new(),
             row: Vec::new(),
