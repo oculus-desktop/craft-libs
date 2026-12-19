@@ -65,7 +65,7 @@ pub(super) struct Writer {
     /// size, code font…): what a run's formatting without a direct value resolves to.
     pub(super) base: Fmt,
     /// The body's sections in order (the last is the document's); empty when it has just one.
-    pub(super) sections: Vec<craft_wordmodel::SectionProps>,
+    pub(super) sections: Vec<String>,
     /// The section being written.
     pub(super) sect_i: usize,
 }
@@ -186,33 +186,100 @@ impl Marker<'_> {
 }
 
 /// `\sectd` and a section's formatting, in the words the reader reads back.
-/// `doc` with what its own paragraph styles give written on their paragraphs and runs: the
-/// stylesheet written holds only the built-in kinds. `None` when no paragraph has such a style.
-fn with_custom_styles_applied(doc: &Document) -> Option<Document> {
+/// The paragraphs RTF writes: the body's and every header's and footer's.
+fn written_stories(doc: &Document) -> Vec<craft_wordmodel::StoryRef> {
     use craft_wordmodel::StoryRef;
-    let mut out: Option<Document> = None;
-    for path in doc.para_paths(StoryRef::Body) {
-        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
-        let Some(id) = p.props.style.as_deref().filter(|id| model::is_custom_style(doc, id)) else { continue };
-        let mut chr = craft_wordmodel::CharProps::default();
-        let mut align = None;
-        for s in doc.styles.chain(id) {
-            chr.overlay(&s.chr);
-            align = s.para.align.or(align);
+    let mut out = vec![StoryRef::Body];
+    for (_, s) in doc.sections() {
+        for set in [&s.headers, &s.footers] {
+            out.extend([set.default, set.first, set.even].into_iter().flatten().map(StoryRef::Part));
         }
-        let under = |c: &mut craft_wordmodel::CharProps| {
-            let mut all = chr.clone();
-            all.overlay(c);
-            *c = all;
-        };
-        let Ok(q) = out.get_or_insert_with(|| doc.clone()).para_mut(StoryRef::Body, &path) else { continue };
-        q.props.align = q.props.align.or(align);
-        under(&mut q.mark);
-        let len = q.text.len();
-        // The whole paragraph: both ends are on character boundaries.
-        let _ = q.format(0, len, &under);
     }
     out
+}
+
+/// `doc` with what its styles give written on their paragraphs and runs: the stylesheet written
+/// holds only the built-in kinds. Spacing and indents come from the document's defaults, the
+/// table's style and the paragraph's style, in that order; character formatting and alignment
+/// from a paragraph style of the document's own. `None` when nothing changes.
+fn with_styles_applied(doc: &Document) -> Option<Document> {
+    let mut out: Option<Document> = None;
+    for story in written_stories(doc) {
+        for path in doc.para_paths(story) {
+            let Some(p) = doc.para(story, &path) else { continue };
+            let mut inherited = doc.styles.default_para.clone();
+            if path.0.len() > 1
+                && let Some(Block::Table(t)) = path.0.first().and_then(|i| doc.story(story)?.get(*i as usize)).map(|b| &**b)
+                && let Some(id) = t.props.style.as_deref()
+            {
+                for s in doc.styles.chain(id) {
+                    inherited.overlay(&s.para);
+                }
+            }
+            for s in doc.styles.chain(p.props.style.as_deref().unwrap_or("Normal")) {
+                inherited.overlay(&s.para);
+            }
+            let custom = p.props.style.as_deref().filter(|id| model::is_custom_style(doc, id));
+            let mut chr = craft_wordmodel::CharProps::default();
+            let mut align = None;
+            for s in custom.into_iter().flat_map(|id| doc.styles.chain(id)) {
+                chr.overlay(&s.chr);
+                align = s.para.align.or(align);
+            }
+            let mut props = p.props.clone();
+            props.align = props.align.or(align);
+            // What a reader assumes anyway is left unsaid.
+            props.space_before = props.space_before.or(inherited.space_before.filter(|v| *v != 0.0));
+            props.space_after = props.space_after.or(inherited.space_after.filter(|v| *v != 0.0));
+            let single = craft_wordmodel::props::LineSpacing::Multiple(1.0);
+            props.line_spacing = props.line_spacing.or(inherited.line_spacing.filter(|v| *v != single));
+            props.indent_left = props.indent_left.or(inherited.indent_left.filter(|v| *v != 0.0));
+            props.indent_right = props.indent_right.or(inherited.indent_right.filter(|v| *v != 0.0));
+            props.indent_first = props.indent_first.or(inherited.indent_first.filter(|v| *v != 0.0));
+            if custom.is_none() && props == p.props {
+                continue;
+            }
+            let Ok(q) = out.get_or_insert_with(|| doc.clone()).para_mut(story, &path) else { continue };
+            q.props = props;
+            if custom.is_some() {
+                let under = |c: &mut craft_wordmodel::CharProps| {
+                    let mut all = chr.clone();
+                    all.overlay(c);
+                    *c = all;
+                };
+                under(&mut q.mark);
+                let len = q.text.len();
+                // The whole paragraph: both ends are on character boundaries.
+                let _ = q.format(0, len, &under);
+            }
+        }
+    }
+    out
+}
+
+fn is_page_field(instr: &str) -> bool {
+    let name = instr.split_whitespace().next().unwrap_or_default();
+    name.eq_ignore_ascii_case("PAGE") || name.eq_ignore_ascii_case("NUMPAGES") || name.eq_ignore_ascii_case("SECTIONPAGES")
+}
+
+fn spacing_words(s: &craft_flow::Spacing, out: &mut String) {
+    use craft_wordmodel::props::LineSpacing;
+
+    for (word, value) in [("sb", s.before), ("sa", s.after), ("li", s.left), ("ri", s.right), ("fi", s.first)] {
+        if let Some(value) = value.filter(|v| v.is_finite()) {
+            let twips = (f64::from(value) * 20.0).round() as i32;
+            out.push_str(&format!("\\{word}{twips}"));
+        }
+    }
+    if let Some(line) = s.line {
+        let (value, multiple) = match line {
+            LineSpacing::Multiple(value) => (f64::from(value) * 240.0, 1),
+            LineSpacing::Exactly(value) => (-f64::from(value).abs().max(0.7) * 20.0, 0),
+            LineSpacing::AtLeast(value) => (f64::from(value).abs() * 20.0, 0),
+        };
+        let value = value.round() as i32;
+        out.push_str(&format!("\\sl{value}\\slmult{multiple}"));
+    }
 }
 
 fn sect_words(s: &craft_wordmodel::SectionProps) -> String {
@@ -596,12 +663,83 @@ impl Writer {
         out.push('}');
     }
 
+    /// A picture placed on the page: a picture frame shape (`\shp`, type 75) holding it.
+    fn floating_picture(&mut self, img: &model::Img, f: &craft_wordmodel::para::Float, out: &mut String) {
+        use craft_wordmodel::para::{Anchor, FloatAlign, Wrap, WrapText};
+
+        let mut pict = String::new();
+        self.picture(img, &mut pict);
+        if pict.is_empty() {
+            return;
+        }
+        let tw = |v: f32| if v.is_finite() { (v * 20.0).round() as i64 } else { 0 };
+        let (x, y) = (tw(f.x), tw(f.y));
+        let (bx, rel_h) = match f.h_rel {
+            Anchor::Page => ("\\shpbxpage", 1),
+            Anchor::Margin => ("\\shpbxmargin", 0),
+            Anchor::Character => ("\\shpbxcolumn", 3),
+            _ => ("\\shpbxcolumn", 2),
+        };
+        let (by, rel_v) = match f.v_rel {
+            Anchor::Page => ("\\shpbypage", 1),
+            Anchor::Margin => ("\\shpbymargin", 0),
+            Anchor::Line => ("\\shpbypara", 3),
+            _ => ("\\shpbypara", 2),
+        };
+        let wrap = match f.wrap {
+            Wrap::TopAndBottom => 1,
+            Wrap::Square => 2,
+            Wrap::Tight => 4,
+            Wrap::Through => 5,
+            _ => 3,
+        };
+        let side = match f.wrap_text {
+            WrapText::Left => 1,
+            WrapText::Right => 2,
+            WrapText::Largest => 3,
+            WrapText::BothSides => 0,
+        };
+        let align = |a: Option<FloatAlign>| match a {
+            None => 0,
+            Some(FloatAlign::Start) => 1,
+            Some(FloatAlign::Center) => 2,
+            Some(FloatAlign::End) => 3,
+            Some(FloatAlign::Inside) => 4,
+            Some(FloatAlign::Outside) => 5,
+        };
+        let behind = i32::from(f.wrap == Wrap::BehindText);
+        out.push_str(&format!(
+            "{{\\shp{{\\*\\shpinst\\shpleft{x}\\shptop{y}\\shpright{}\\shpbottom{}{bx}\\shpbxignore{by}\\shpbyignore\\shpwr{wrap}\\shpwrk{side}\\shpfblwtxt{behind}",
+            x + tw(img.w),
+            y + tw(img.h),
+        ));
+        let emu = |v: f32| if v.is_finite() { (v.max(0.0) * 12_700.0).round() as i64 } else { 0 };
+        for (name, value) in [
+            ("shapeType", 75),
+            ("posrelh", rel_h),
+            ("posrelv", rel_v),
+            ("posh", align(f.h_align)),
+            ("posv", align(f.v_align)),
+            ("fBehindDocument", i64::from(behind)),
+            ("dxWrapDistLeft", emu(f.dist)),
+            ("dxWrapDistRight", emu(f.dist)),
+            ("dyWrapDistTop", emu(f.dist_top)),
+            ("dyWrapDistBottom", emu(f.dist_bottom)),
+        ] {
+            out.push_str(&format!("{{\\sp{{\\sn {name}}}{{\\sv {value}}}}}"));
+        }
+        out.push_str(&format!("{{\\sp{{\\sn pib}}{{\\sv {pict}}}}}}}}}"));
+    }
+
     fn inlines(&mut self, inl: &[Inline], out: &mut String) {
         let inl = model::equations_as_text(inl);
         for i in inl.iter() {
             match i {
                 Inline::Text(t, f) => self.run(t, f, out),
-                Inline::Image(img) => self.picture(img, out),
+                Inline::Image(img) => match img.float.as_deref() {
+                    Some(f) if f.wrap != craft_wordmodel::para::Wrap::Inline => self.floating_picture(img, f, out),
+                    _ => self.picture(img, out),
+                },
                 Inline::Anchor(a) => {
                     let a = esc(a);
                     out.push_str(&format!("{{\\*\\bkmkstart {a}}}{{\\*\\bkmkend {a}}}"));
@@ -610,6 +748,11 @@ impl Writer {
                 Inline::Ruby { base, fmt, .. } => self.run(base, fmt, out),
                 // ASK and SET show nothing (see `model::shows_nothing`).
                 Inline::Field { instr, .. } if model::shows_nothing(instr) => {}
+                Inline::Field { instr, result, fmt, .. } if is_page_field(instr) => {
+                    out.push_str(&format!("{{\\field{{\\*\\fldinst{{ {} }}}}{{\\fldrslt{{", esc(instr.trim())));
+                    self.run(result, fmt, out);
+                    out.push_str("}}}");
+                }
                 Inline::Field { result, fmt, .. } | Inline::Control { text: result, fmt, .. } => self.run(result, fmt, out),
                 Inline::Figure(_)
                 | Inline::Chart(_)
@@ -624,6 +767,26 @@ impl Writer {
                 | Inline::AnchorEnd(_) => {}
             }
         }
+    }
+
+    /// The `\header…` and `\footer…` groups of section `s`.
+    fn headers_footers(&mut self, doc: &Document, s: &craft_wordmodel::SectionProps, opts: craft_flow::FlowOpts) -> String {
+        let mut out = String::new();
+        for (word, id) in [
+            ("header", s.headers.default),
+            ("headerf", s.headers.first),
+            ("headerl", s.headers.even),
+            ("footer", s.footers.default),
+            ("footerf", s.footers.first),
+            ("footerl", s.footers.even),
+        ] {
+            let Some(part) = id.and_then(|id| doc.parts.get(&id)) else { continue };
+            let blocks = craft_flow::part_flow(doc, &part.blocks, opts);
+            out.push_str(&format!("{{\\{word} "));
+            self.blocks(&blocks, false, "\\par", &mut out, 0);
+            out.push('}');
+        }
+        out
     }
 
     pub(super) fn para(&mut self, p: &Para, intbl: bool, ls: Option<(usize, String)>, end: &str, out: &mut String) {
@@ -665,26 +828,7 @@ impl Writer {
 
     /// Previous direct layout values belong inside oldpprops, after the style defaults.
     fn old_para_ctl(&mut self, p: &Para, intbl: bool) -> String {
-        use craft_wordmodel::props::LineSpacing;
-
         let mut out = self.para_ctl(p, intbl);
-        for (word, value) in
-            [("sb", p.spacing.before), ("sa", p.spacing.after), ("li", p.spacing.left), ("ri", p.spacing.right), ("fi", p.spacing.first)]
-        {
-            if let Some(value) = value {
-                let twips = (f64::from(value) * 20.0).round() as i32;
-                out.push_str(&format!("\\{word}{twips}"));
-            }
-        }
-        if let Some(line) = p.spacing.line {
-            let (value, multiple) = match line {
-                LineSpacing::Multiple(value) => (f64::from(value) * 240.0, 1),
-                LineSpacing::Exactly(value) => (-f64::from(value).abs().max(0.7) * 20.0, 0),
-                LineSpacing::AtLeast(value) => (f64::from(value).abs() * 20.0, 0),
-            };
-            let value = value.round() as i32;
-            out.push_str(&format!("\\sl{value}\\slmult{multiple}"));
-        }
         self.paragraph_borders(p, &mut out);
         out
     }
@@ -741,6 +885,8 @@ impl Writer {
             Kind::Title => out.push_str("\\sa80\\fs56"),
             Kind::Normal => {}
         }
+        // After the kind's own, which these replace.
+        spacing_words(&p.spacing, &mut out);
         out
     }
 
@@ -756,7 +902,7 @@ impl Writer {
                     // A paragraph that ends a section ends it with `\sect`; the next one begins.
                     if p.section.is_some() && !intbl && depth == 0 && self.sect_i + 1 < self.sections.len() {
                         self.sect_i += 1;
-                        end = format!("\\sect\n{}", self.sections.get(self.sect_i).map(sect_words).unwrap_or_default());
+                        end = format!("\\sect\n{}", self.sections.get(self.sect_i).map(String::as_str).unwrap_or_default());
                         // A body that ends on the break keeps its last section: an empty paragraph holds it.
                         if i + 1 == n {
                             end.push_str("\\pard\\plain \\par");
@@ -869,22 +1015,7 @@ impl Writer {
                 if c.covered {
                     out.push_str("\\pard\\plain\\intbl \\cell\n");
                 } else {
-                    let blocks: Vec<FBlock> = c
-                        .blocks
-                        .iter()
-                        .cloned()
-                        .map(|b| match b {
-                            FBlock::Para(mut p) if c.header => {
-                                for i in &mut p.inlines {
-                                    if let Inline::Text(_, f) = i {
-                                        f.bold = true;
-                                    }
-                                }
-                                FBlock::Para(p)
-                            }
-                            other => other,
-                        })
-                        .collect();
+                    let blocks: Vec<FBlock> = c.blocks.clone();
                     self.blocks(&blocks, true, "\\cell", out, depth);
                 }
             }
@@ -929,25 +1060,29 @@ pub fn export_with_generator(doc: &Document, generator: &str) -> String {
         None => (None, Vec::new()),
     };
     let doc = marked.as_ref().unwrap_or(doc);
-    let styled_out = with_custom_styles_applied(doc);
+    let styled_out = with_styles_applied(doc);
     let doc = styled_out.as_ref().unwrap_or(doc);
-    let flow = model::from_doc_tracked(doc);
+    let opts = craft_flow::FlowOpts { tracked: true, fields: true, paras: true, ..Default::default() };
+    let flow = craft_flow::from_doc_with(doc, opts);
     let base_font = doc.styles.default_chr.font.clone().unwrap_or_else(|| craft_wordmodel::styles::BODY_FONT.to_string());
     let mut w = Writer { marks, t: Tables::new(base_font), lists: Vec::new(), authors: None, base: Fmt::default(), sections: Vec::new(), sect_i: 0 };
     let mut body = String::new();
-    // Every section starts with its own `\sectd`; `\sect` breaks only where there are several.
+    // Every section starts with its own `\sectd` and names its headers and footers; `\sect`
+    // breaks only where there are several.
     let secs: Vec<craft_wordmodel::SectionProps> = doc.sections().into_iter().map(|(_, s)| s.clone()).collect();
-    if let Some(first) = secs.first() {
-        body.push_str(&sect_words(first));
+    let heads: Vec<String> = secs.iter().map(|s| format!("{}{}", sect_words(s), w.headers_footers(doc, s, opts))).collect();
+    if let Some(first) = heads.first() {
+        body.push_str(first);
     }
-    if secs.len() > 1 {
-        w.sections = secs;
+    if heads.len() > 1 {
+        w.sections = heads;
     }
     w.blocks(&flow.blocks, false, "\\par", &mut body, 0);
-    export_with(&flow.meta, &w, &body, &doc.last_section, generator)
+    let even = secs.iter().any(|s| s.headers.even.is_some() || s.footers.even.is_some());
+    export_with(&flow.meta, &w, &body, &doc.last_section, generator, even)
 }
 
-fn export_with(m: &Meta, w: &Writer, body: &str, sec: &craft_wordmodel::SectionProps, generator: &str) -> String {
+fn export_with(m: &Meta, w: &Writer, body: &str, sec: &craft_wordmodel::SectionProps, generator: &str, facing: bool) -> String {
     let mut out = String::from("{\\rtf1\\ansi\\ansicpg1252\\deff0\\deflang1033\\uc1\n{\\fonttbl");
     for (i, f) in w.t.fonts.items.iter().enumerate() {
         let fam = if model::is_mono(f) { "\\fmodern" } else { "\\fswiss" };
@@ -1006,13 +1141,14 @@ fn export_with(m: &Meta, w: &Writer, body: &str, sec: &craft_wordmodel::SectionP
     let tw = |v: f32| (v * 20.0).round() as i64;
     let landscape = if sec.landscape { "\\landscape" } else { "" };
     out.push_str(&format!(
-        "\\paperw{}\\paperh{}\\margl{}\\margr{}\\margt{}\\margb{}{landscape}\\viewkind4\n",
+        "\\paperw{}\\paperh{}\\margl{}\\margr{}\\margt{}\\margb{}{landscape}{}\\viewkind4\n",
         tw(sec.page_w),
         tw(sec.page_h),
         tw(sec.margin_left),
         tw(sec.margin_right),
         tw(sec.margin_top),
-        tw(sec.margin_bottom)
+        tw(sec.margin_bottom),
+        if facing { "\\facingp" } else { "" }
     ));
     out.push_str(body);
     out.push_str("}\n");

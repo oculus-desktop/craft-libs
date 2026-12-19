@@ -44,6 +44,8 @@ pub(super) struct ShapeSt {
     sn: String,
     sv: String,
     props: Props,
+    /// The picture of a picture frame (`pib`).
+    pict: Option<model::Img>,
 }
 
 /// The `\sp` properties read.
@@ -121,7 +123,8 @@ impl Reader {
                 self.shape_inst_word(w, p, first_in_group);
                 true
             }
-            // A group in a name or value (a picture's `pib`) is not read.
+            // A group in a name or value is not read, apart from a picture frame's picture.
+            Dest::ShpSv if w == "pict" && self.shape.as_deref().is_some_and(|s| s.sn.trim() == "pib") => false,
             Dest::ShpSn | Dest::ShpSv => {
                 if first_in_group {
                     self.st.dest = Dest::Skip;
@@ -153,7 +156,8 @@ impl Reader {
                 }
                 _ => false,
             },
-            "shprslt" if self.shape.as_deref().is_some_and(|s| s.read && depth == s.shp_depth + 1) => {
+            "shprslt" if self.shape.as_deref().is_some_and(|s| s.read && depth == s.shp_depth + 1)
+                || (self.shape.is_none() && self.shape_read_at.is_some_and(|d| d + 1 == depth)) => {
                 self.st.dest = Dest::Skip;
                 true
             }
@@ -204,6 +208,17 @@ impl Reader {
             }
             _ if first_in_group => self.st.dest = Dest::Skip,
             _ => {}
+        }
+    }
+
+    /// `img` as the picture of the shape being read, when it is one (`pib`); else given back.
+    pub(super) fn shape_picture(&mut self, img: model::Img) -> Option<model::Img> {
+        match self.shape.as_deref_mut() {
+            Some(s) if s.inst_depth.is_some() && s.sn.trim() == "pib" => {
+                s.pict = Some(img);
+                None
+            }
+            _ => Some(img),
         }
     }
 
@@ -340,7 +355,12 @@ impl Reader {
     pub(super) fn finish_shape(&mut self) {
         self.end_shape_text();
         let Some(s) = self.shape.as_deref_mut() else { return };
-        let Some(kind) = s.props.shape_type.and_then(kind) else { return };
+        // Type 75 is a picture frame: its picture is what it shows.
+        let pict = s.pict.take().filter(|_| s.props.shape_type == Some(75));
+        let shape = s.props.shape_type.and_then(kind);
+        if shape.is_none() && pict.is_none() {
+            return;
+        }
         let p = &s.props;
         let [l, t, r, b] = s.rect;
         let (w, h) = (points(r.saturating_sub(l), TWIPS), points(b.saturating_sub(t), TWIPS));
@@ -413,7 +433,13 @@ impl Reader {
         }
         let blocks = std::mem::take(&mut s.blocks);
         s.read = true;
-        self.para.inlines.push(Inline::Shape { kind, w, h, float: Some(Box::new(f)), blocks, look, path: None, link: None });
+        if let Some(mut img) = pict {
+            (img.w, img.h) = (w, h);
+            img.float = Some(Box::new(f));
+            self.para.inlines.push(Inline::Image(img));
+        } else if let Some(kind) = shape {
+            self.para.inlines.push(Inline::Shape { kind, w, h, float: Some(Box::new(f)), blocks, look, path: None, link: None });
+        }
         self.para_has = true;
     }
 }

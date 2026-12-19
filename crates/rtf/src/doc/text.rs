@@ -188,7 +188,7 @@ impl Reader {
         } else {
             make_img(data, w, h, "")
         };
-        if let Some(img) = img {
+        if let Some(img) = img.and_then(|img| self.shape_picture(img)) {
             self.para.inlines.push(Inline::Image(img));
             self.para_has = true;
         }

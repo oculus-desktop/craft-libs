@@ -2473,3 +2473,43 @@ fn a_table_style_without_borders_stays_without_them() {
         assert!(!c.props.borders.is_some_and(|b| b.any_visible()), "{:?}", c.props.borders);
     }
 }
+
+/// A letterhead as a DOCX reader leaves it: a floating logo, a header, a footer with a page
+/// number, spacing that only the styles give, and a repeated table row that is not bold.
+#[test]
+fn a_letterhead_keeps_its_logo_header_footer_and_spacing() {
+    use craft_wordmodel::para::{Anchor, Float, Wrap};
+    use craft_wordmodel::{Block, InlineObject, PartKind, Pos, StoryRef};
+
+    let mut d = import(br"{\rtf1\ansi{\header \pard Head\par}{\footer \pard Page {\field{\*\fldinst{PAGE}}{\fldrslt 1}}\par}
+\pard Title\par\trowd\trhdr\cellx4000\pard\intbl To:\cell\row\pard end\par}")
+    .unwrap();
+    Arc::make_mut(&mut d.styles).default_para.space_after = Some(10.0);
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 160, 90, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let media = "logo.png".to_string();
+    d.media.insert(media.clone(), Arc::new(png));
+    let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Margin, x: 500.0, y: 4.0, ..Float::default() };
+    let logo = InlineObject::Image { media, w: 30.0, h: 90.0, alt: String::new(), float, ole: None, crop: [0.0; 4], fx: Default::default() };
+    d.insert_object(&Pos::new(StoryRef::Body, craft_wordmodel::Path::top(0), 0), logo, &Default::default()).unwrap();
+
+    let back = import(export(&d).as_bytes()).unwrap();
+    let Some(Block::Para(title)) = back.body.first().map(|b| &**b) else { panic!("no title") };
+    let Some(InlineObject::Image { float, w, .. }) = title.objects.first() else { panic!("no logo: {:?}", title.objects) };
+    assert_eq!((float.wrap, float.h_rel, float.v_rel, float.x, float.y, *w), (Wrap::Square, Anchor::Page, Anchor::Margin, 500.0, 4.0, 30.0));
+    assert_eq!(title.props.space_after, Some(10.0));
+    let part = |id: Option<u32>| back.parts.get(&id.expect("part")).unwrap();
+    let text = |kind: PartKind, id: Option<u32>| {
+        let p = part(id);
+        assert_eq!(p.kind, kind);
+        p.blocks.iter().filter_map(|b| if let Block::Para(p) = &**b { Some(p.clone()) } else { None }).collect::<Vec<_>>()
+    };
+    assert_eq!(text(PartKind::Header, back.last_section.headers.default)[0].text, "Head");
+    let footer = text(PartKind::Footer, back.last_section.footers.default);
+    assert!(footer[0].objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if instr.trim() == "PAGE")), "{footer:?}");
+    let Some(Block::Table(t)) = back.body.get(1).map(|b| &**b) else { panic!("no table") };
+    let Some(Block::Para(cell)) = t.rows[0].cells[0].blocks.first().map(|b| &**b) else { panic!("no cell") };
+    assert!(cell.runs.iter().all(|r| r.props.bold != Some(true)), "the header row turned bold: {:?}", cell.runs);
+}

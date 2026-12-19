@@ -143,8 +143,8 @@ fn a_shape_behind_text_is_placed_on_the_page() {
 
 #[test]
 fn a_picture_shape_keeps_one_picture() {
-    // Shape type 75 (a picture frame) stays on its `\shprslt` copy: its `pib` picture isn't
-    // read a second time.
+    // Shape type 75 (a picture frame) is read from its `pib` picture, floating where the shape
+    // is; its `\shprslt` copy (here even outside the `\shp` group) isn't read a second time.
     let png = "89504e470d0a1a0a0000000d4948445200000001000000010806000000";
     let rtf = format!(
         r"{{\rtf1\ansi {{\shp{{\*\shpinst\shpleft0\shptop0\shpright1440\shpbottom1440\shpbxcolumn\shpbypara\shpwr2
