@@ -207,6 +207,7 @@ fn every_para_prop_round_trips() {
         drop_cap: None,
         drop_cap_margin: None,
         drop_cap_distance: None,
+        drop_cap_line: None,
         drop_cap_font: None,
         frame: Some(craft_wordmodel::props::TextFrame {
             w: Some(144.0),

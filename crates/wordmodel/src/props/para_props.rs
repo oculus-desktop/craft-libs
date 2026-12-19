@@ -543,6 +543,10 @@ pub struct ParaProps {
     /// The drop cap's distance from the text, in points (`w:hSpace`). Unset = 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_cap_distance: Option<f32>,
+    /// The drop cap frame's exact line height, points, as the file gave it; written back with the
+    /// frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_cap_line: Option<f32>,
     /// The drop cap letter's font family (the cap run's `w:rFonts`). Unset = the text's font.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_cap_font: Option<String>,
@@ -608,7 +612,7 @@ impl ParaProps {
 
     fn overlay_pagination(&mut self, patch: &ParaProps) {
         overlay_fields!(self, patch; keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, suppress_hyphens, suppress_line_numbers,
-            drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, frame, snap_to_grid);
+            drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_line, drop_cap_font, frame, snap_to_grid);
     }
 
     fn overlay_script_layout(&mut self, patch: &ParaProps) {

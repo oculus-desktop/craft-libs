@@ -26,6 +26,9 @@ impl Reader<'_> {
                         props.drop_cap = first.props.drop_cap;
                         props.drop_cap_margin = first.props.drop_cap_margin;
                         props.drop_cap_distance = first.props.drop_cap_distance;
+                        if let Some(craft_wordmodel::props::LineSpacing::Exactly(h)) = first.props.line_spacing {
+                            props.drop_cap_line = Some(h);
+                        }
                         // A letter in a font of its own: the drop cap's font, the letter itself
                         // in the text's (so taking the drop cap away gives the letter its font back).
                         let cap_font = first.runs.first().and_then(|r| r.props.font.clone());
@@ -36,8 +39,10 @@ impl Reader<'_> {
                             }
                             props.drop_cap_font = cap_font;
                         }
+                        let mark = p.mark.clone();
                         first.append(p);
                         first.props = props;
+                        first.mark = mark;
                         out.push(para_block(first));
                         continue;
                     }
