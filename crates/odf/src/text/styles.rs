@@ -278,6 +278,8 @@ struct StyleInfo {
     table_align: Option<Align>,
     table_width: Option<f32>,
     table_rel_width: Option<f32>,
+    /// Where the table floats (`craft:float`, our own attribute: ODF has no floating table).
+    table_float: Option<craft_wordmodel::props::TableFloat>,
     /// A table style's own space above and below (`fo:margin-top`, `fo:margin-bottom`), points.
     table_space: [Option<f32>; 2],
     /// A table-row style's `style:table-row-properties`: its height (`style:row-height`, exact)
@@ -662,6 +664,7 @@ fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
             }
             // §20.300 `table:align`: `margins` fills the text width, as no alignment does.
             s.table_background = table_background_of(a).or(s.table_background);
+            s.table_float = get(a, "craft:float").and_then(|v| serde_json::from_str(v).ok()).or(s.table_float);
             s.table_align = match get(a, "table:align").map(str::trim) {
                 Some("left") => Some(Align::Left),
                 Some("center") => Some(Align::Center),
@@ -1495,6 +1498,11 @@ impl Styles {
             chain.iter().find_map(|(_, s)| s.table_width),
             chain.iter().find_map(|(_, s)| s.table_rel_width),
         )
+    }
+
+    /// Where table style `name` floats its table.
+    pub(super) fn table_float(&self, name: &str) -> Option<craft_wordmodel::props::TableFloat> {
+        self.chain(name).iter().find_map(|(_, s)| s.table_float)
     }
 
     /// A table style's own space above and below (points; each side from the nearest style in

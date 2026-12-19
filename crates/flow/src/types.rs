@@ -1010,6 +1010,8 @@ pub struct TableExtra {
     /// ODT's `table:table-header-rows`). Its header cells (`FCell::header`) may be more: a
     /// table style's header row is one too.
     pub header_rows: usize,
+    /// Where the table floats, text flowing around it (Word's `w:tblpPr`); `None`: in the text.
+    pub float: Option<craft_wordmodel::props::TableFloat>,
 }
 
 impl FTable {

@@ -248,3 +248,18 @@ fn a_shared_edge_keeps_the_line_with_a_width_over_a_width_0_one() {
     assert!(out.contains(r#"fo:border-left="2pt solid #ff0000""#), "the left cell's right line: {out}");
     assert!(out.contains(r#"fo:border-bottom="1.5pt solid #00ff00""#), "the lower cell's top line: {out}");
 }
+
+/// A floating table comes back floating, where it was (ODF has no floating table of its own).
+#[test]
+fn a_floating_table_keeps_its_place_through_odt() {
+    use craft_wordmodel::para::Anchor;
+    use craft_wordmodel::props::TableFloat;
+    let mut d = Document::from_text("after");
+    let mut t = craft_wordmodel::table::Table::new(1, 2, 400.0);
+    let float = TableFloat { h_rel: Anchor::Page, x: 54.05, y: 7.0, dist: [9.0, 0.0, 9.0, 0.0], ..TableFloat::default() };
+    t.props.float = Some(float.clone());
+    d.body.insert(0, std::sync::Arc::new(Block::Table(t)));
+    let back = import(&export(&d).unwrap()).unwrap();
+    let t = back.body.iter().find_map(|b| if let Block::Table(t) = &**b { Some(t.clone()) } else { None }).expect("a table");
+    assert_eq!(t.props.float, Some(float));
+}
