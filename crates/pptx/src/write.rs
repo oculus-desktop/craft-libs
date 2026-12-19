@@ -1,6 +1,7 @@
 //! PPTX export: [`Presentation`] → package.
 
 pub(crate) mod chart;
+mod chart_workbook;
 mod shapes;
 mod timing;
 
@@ -46,6 +47,8 @@ const CT_TAGS: &str = "application/vnd.openxmlformats-officedocument.presentatio
 const CT_CHART: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
 const CT_CHARTEX: &str = "application/vnd.ms-office.chartex+xml";
 const RT_CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
+const CT_WORKBOOK: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const RT_PACKAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package";
 const CT_NOTES: &str = "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
 
 const CT_COMMENTS: &str = "application/vnd.openxmlformats-officedocument.presentationml.comments+xml";
@@ -280,13 +283,36 @@ impl<'a> Exp<'a> {
         self.n_chart += 1;
         let name = format!("ppt/charts/chart{}.xml", self.n_chart);
         let (xml, preserved) = chart::chart_xml(c);
-        self.pkg.xml_part(&name, CT_CHART, xml);
         if preserved {
+            self.pkg.xml_part(&name, CT_CHART, xml);
             chart::write_kept(&mut self.pkg, &name, c, &mut self.n_kept);
-        } else if !c.kept.parts.is_empty() {
-            log::warn!("pptx: chart data changed; the embedded workbook was not written back");
+        } else if let Some((laid_out, workbook)) = chart_workbook::build(c) {
+            self.embed_workbook(&name, &laid_out, workbook);
+        } else {
+            self.pkg.xml_part(&name, CT_CHART, xml);
         }
         o.rels.add_new("chart", &craft_opc::relative(&o.name, &name), false)
+    }
+
+    /// Write a new or edited chart with the workbook its data can be edited in.
+    fn embed_workbook(&mut self, name: &str, c: &crate::Chart, workbook: Vec<u8>) {
+        let embedding = format!("ppt/embeddings/Microsoft_Excel_Worksheet{}.xlsx", self.n_chart);
+        let (mut xml, _) = chart::chart_xml(c);
+        // `c:externalData` comes last in the chart space we write.
+        let end = b"</c:chartSpace>";
+        if let Some(at) = xml.windows(end.len()).rposition(|w| w == end) {
+            xml.splice(at..at, br#"<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>"#.iter().copied());
+            self.pkg.xml_part(&embedding, CT_WORKBOOK, workbook);
+            let mut rels = craft_opc::RelsOut::default();
+            rels.items.push(craft_opc::RelOut {
+                id: "rId1".into(),
+                ty: RT_PACKAGE.into(),
+                target: craft_opc::relative(name, &embedding),
+                external: false,
+            });
+            self.pkg.rels(name, &rels);
+        }
+        self.pkg.xml_part(name, CT_CHART, xml);
     }
 }
 

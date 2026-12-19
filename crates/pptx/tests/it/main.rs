@@ -3,6 +3,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod chart_workbook;
 mod comments;
 mod notes;
 mod read;
