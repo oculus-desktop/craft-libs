@@ -901,12 +901,8 @@ fn notes_xml(x: &mut Exp, o: &mut Out, notes: &TextBody, placeholders: &[Shape])
         ..Default::default()
     };
     let mut list = vec![img, body];
-    let mut next = 4;
-    for shape in placeholders {
-        // Ids 2 and 3 are the image and the text above.
-        list.push(Shape { id: ShapeId(next), ..shape.clone() });
-        next += 1;
-    }
+    // Ids 2 and 3 are the image and the text above.
+    list.extend((4..).zip(placeholders).map(|(id, shape)| Shape { id: ShapeId(id), ..shape.clone() }));
     csld(&mut w, x, o, "", None, &list, &[]);
     w.open("p:clrMapOvr", &[]);
     w.empty("a:masterClrMapping", &[]);
