@@ -279,14 +279,15 @@ impl<'a> Exp<'a> {
         Some(o.rels.add_new(RT_CHARTEX, &craft_opc::relative(&o.name, &name), false))
     }
 
-    pub fn chart_rel(&mut self, o: &mut Out, c: &crate::Chart) -> String {
+    /// `workbook`: a new or edited chart gets one (not the fallback of a `chartEx` chart).
+    pub fn chart_rel(&mut self, o: &mut Out, c: &crate::Chart, workbook: bool) -> String {
         self.n_chart += 1;
         let name = format!("ppt/charts/chart{}.xml", self.n_chart);
         let (xml, preserved) = chart::chart_xml(c);
         if preserved {
             self.pkg.xml_part(&name, CT_CHART, xml);
             chart::write_kept(&mut self.pkg, &name, c, &mut self.n_kept);
-        } else if let Some((laid_out, workbook)) = chart_workbook::build(c) {
+        } else if let Some((laid_out, workbook)) = workbook.then(|| chart_workbook::build(c)).flatten() {
             self.embed_workbook(&name, &laid_out, workbook);
         } else {
             self.pkg.xml_part(&name, CT_CHART, xml);
