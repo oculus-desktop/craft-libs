@@ -89,7 +89,8 @@ impl Writer<'_> {
         push_part(entries, overrides, part, w.into_bytes(), GLOSSARY_CONTENT_TYPE, prels);
         push_part(entries, overrides, styles, styles_xml(self), &format!("{CT_WML}styles+xml"), PartRels::default());
         if lists {
-            push_part(entries, overrides, numbering, numbering_xml(doc), &format!("{CT_WML}numbering+xml"), PartRels::default());
+            let (xml, xml_rels) = numbering_xml(self);
+            push_part(entries, overrides, numbering, xml, &format!("{CT_WML}numbering+xml"), xml_rels);
         }
     }
 }

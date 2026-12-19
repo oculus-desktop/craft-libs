@@ -1,6 +1,5 @@
-use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
+use super::{PartRels, rt, Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
 use crate::write::props::open_change;
-use craft_wordmodel::Document;
 use craft_wordmodel::styles::TableStyleParts;
 
 /// Built-in names Word keeps in lower case in styles.xml.
@@ -228,11 +227,37 @@ fn style_property_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style) {
     }
 }
 
-pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
+pub(super) fn numbering_xml(wr: &mut Writer<'_>) -> (Vec<u8>, PartRels) {
+    let doc = wr.doc;
+    let mut rels = PartRels::default();
     let mut w = W::new();
     let ns = xml::body_ns();
     let ns_refs: Vec<(&str, &str)> = ns.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.open("w:numbering", &ns_refs);
+    // CT_Numbering order: the picture bullets come first.
+    let mut pictures = std::collections::HashSet::new();
+    for b in &doc.numbering.picture_bullets {
+        if !b.images.iter().all(|(_, key)| wr.media_files.contains_key(key) && doc.media.contains_key(key)) {
+            continue;
+        }
+        // Placeholders first: a new id may be another picture's old one.
+        let mut xml = b.xml.clone();
+        for (i, (old, _)) in b.images.iter().enumerate() {
+            for attr in ["r:id", "r:embed", "r:link"] {
+                xml = xml.replace(&format!("{attr}=\"{old}\""), &format!("{attr}=\"\u{1}{i}\""));
+            }
+        }
+        for (i, (_, key)) in b.images.iter().enumerate() {
+            let Some(file) = wr.media_files.get(key) else { continue };
+            let new = rels.add(rt::IMAGE, &format!("media/{file}"), false);
+            xml = xml.replace(&format!("\"\u{1}{i}\""), &format!("\"{new}\""));
+            wr.used_media.insert(key.clone());
+        }
+        w.open("w:numPicBullet", &[("w:numPicBulletId", &b.id.to_string())]);
+        w.raw(&xml);
+        w.close("w:numPicBullet");
+        pictures.insert(b.id);
+    }
     let mut nsids: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for a in &doc.numbering.abstracts {
         w.open("w:abstractNum", &[("w:abstractNumId", &a.id.to_string())]);
@@ -250,7 +275,7 @@ pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
             w.val("w:name", n);
         }
         for (i, l) in a.levels.iter().take(9).enumerate() {
-            write_level(&mut w, i, l);
+            write_level(&mut w, i, l, &pictures);
         }
         w.close("w:abstractNum");
     }
@@ -268,18 +293,18 @@ pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
                 w.val("w:startOverride", &start.to_string());
             }
             if let Some(level) = level {
-                write_level(&mut w, lvl as usize, level);
+                write_level(&mut w, lvl as usize, level, &pictures);
             }
             w.close("w:lvlOverride");
         }
         w.close("w:num");
     }
     w.close("w:numbering");
-    w.into_bytes()
+    (w.into_bytes(), rels)
 }
 
 /// One `w:lvl` (list level `i`).
-fn write_level(w: &mut W, i: usize, l: &Level) {
+fn write_level(w: &mut W, i: usize, l: &Level, pictures: &std::collections::HashSet<u32>) {
     w.open("w:lvl", &[("w:ilvl", &i.to_string())]);
     w.val("w:start", &l.start.to_string());
     w.val("w:numFmt", l.format.ooxml());
@@ -300,6 +325,9 @@ fn write_level(w: &mut W, i: usize, l: &Level) {
         LevelSuffix::Nothing => w.val("w:suff", "nothing"),
     }
     w.val("w:lvlText", &l.text);
+    if let Some(id) = l.picture_bullet.filter(|id| pictures.contains(id)) {
+        w.val("w:lvlPicBulletId", &id.to_string());
+    }
     w.val("w:lvlJc", props::align_val(l.align));
     w.open("w:pPr", &[]);
     if let Some(t) = l.tab.filter(|t| t.is_finite()) {

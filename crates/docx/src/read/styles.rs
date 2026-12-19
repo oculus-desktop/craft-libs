@@ -3,6 +3,8 @@ use super::{
     TableStyleParts, VAlign, flag, int, props, tw, u32_of,
 };
 use crate::units::tw_i16;
+use crate::package::Rels;
+use craft_wordmodel::numbering::PictureBullet;
 use craft_wordmodel::props::PropChange;
 use std::sync::Arc;
 
@@ -397,9 +399,35 @@ impl Reader<'_> {
                 a.explicit_levels = explicit_levels;
             }
         }
+        let rels = self.pkg.rels(path);
+        let pictures: Vec<PictureBullet> = root
+            .children("w:numPicBullet")
+            .take(MAX_PICTURE_BULLETS)
+            .filter_map(|b| self.picture_bullet(b, &rels))
+            .collect();
+        Arc::make_mut(&mut self.doc.numbering).picture_bullets = pictures;
         Arc::make_mut(&mut self.doc.numbering).abstracts = abstracts;
         Arc::make_mut(&mut self.doc.numbering).nums = nums;
         Ok(())
+    }
+
+    /// A `w:numPicBullet`, kept as markup with its pictures taken into the document's media.
+    /// One whose picture is missing or outside the file is dropped.
+    fn picture_bullet(&mut self, b: &El, rels: &Rels) -> Option<PictureBullet> {
+        fn ids(e: &El, out: &mut Vec<String>) {
+            out.extend(e.attrs.iter().filter(|(k, _)| matches!(k.as_str(), "r:id" | "r:embed" | "r:link")).map(|(_, v)| v.clone()));
+            for c in e.els() {
+                ids(c, out);
+            }
+        }
+        let id = b.attr("w:numPicBulletId").and_then(u32_of)?;
+        let xml: String = b.els().map(El::to_xml).collect();
+        let mut used = Vec::new();
+        ids(b, &mut used);
+        used.sort();
+        used.dedup();
+        let images = used.into_iter().map(|rid| self.media_for(rels, &rid).map(|key| (rid, key))).collect::<Option<Vec<_>>>()?;
+        (xml.len() <= MAX_PICTURE_BULLET_XML).then_some(PictureBullet { id, xml, images })
     }
 
     fn level(&self, l: &El, i: usize) -> Level {
@@ -449,10 +477,15 @@ impl Reader<'_> {
             .and_then(|t| tw(t, "w:pos"))
             .filter(|v| v.is_finite())
             .map(|v| v.clamp(-1584.0, 1584.0));
+        lv.picture_bullet = l.child_val("w:lvlPicBulletId").and_then(u32_of);
         lv.style = l.child_val("w:pStyle").filter(|s| !s.is_empty()).map(|s| self.pc.style_id(s));
         lv
     }
 }
+
+/// Most picture bullets kept, and the largest markup of one (Word's is under 1 KB).
+const MAX_PICTURE_BULLETS: usize = 256;
+const MAX_PICTURE_BULLET_XML: usize = 64 * 1024;
 
 /// A level as the file defines it before its own elements: no indents (a level without `w:ind`
 /// leaves the label at the paragraph's left edge, as Word shows it), no text.

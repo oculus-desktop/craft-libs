@@ -48,6 +48,10 @@ pub struct Level {
     pub legal: bool,
     /// Paragraph style linked to this level (e.g. Heading 1 for outline numbering).
     pub style: Option<String>,
+    /// The picture bullet the level shows (`w:lvlPicBulletId`), one of
+    /// [`Numbering::picture_bullets`]; kept from the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture_bullet: Option<u32>,
 }
 
 impl Default for Level {
@@ -66,6 +70,7 @@ impl Default for Level {
             tab: None,
             legal: false,
             style: None,
+            picture_bullet: None,
         }
     }
 }
@@ -127,6 +132,20 @@ pub struct Num {
 pub struct Numbering {
     pub abstracts: Vec<AbstractNum>,
     pub nums: Vec<Num>,
+    /// Picture bullets (`w:numPicBullet`), kept as read so a save doesn't drop them.
+    #[serde(rename = "pictureBullets", skip_serializing_if = "Vec::is_empty")]
+    pub picture_bullets: Vec<PictureBullet>,
+}
+
+/// A `w:numPicBullet`: its markup and the pictures that markup refers to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PictureBullet {
+    pub id: u32,
+    /// The element's content (`w:pict` or `w:drawing`) as XML.
+    pub xml: String,
+    /// Relationship id used in `xml`, and the [`Document::media`](crate::Document) key it names.
+    pub images: Vec<(String, String)>,
 }
 
 /// Built-in list kinds for the Bullets / Numbering / Multilevel galleries.
